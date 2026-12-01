@@ -530,7 +530,9 @@ export class Unit extends Entity {
     if (this.casingBurst <= 0) return;
     this.casingTimer -= dt;
     if (this.casingTimer > 0) return;
-    const port = this.parts?.casingPort?.getAbsolutePosition() ?? this.getMuzzle();
+    const casingPort = this.parts?.casingPort;
+    casingPort?.computeWorldMatrix?.(true);
+    const port = casingPort?.getAbsolutePosition() ?? this.getMuzzle();
     this.game.fx.casing(port, this.root.rotation.y, 'shell', 0.5);
     this.casingBurst--;
     this.casingTimer = 0.24 + Math.random() * 0.14;
@@ -1060,10 +1062,12 @@ export class Unit extends Entity {
     if (Array.isArray(parts.muzzles) && parts.muzzles.length) {
       const node = parts.muzzles[this.muzzleIndex % parts.muzzles.length];
       this.muzzleIndex++;
+      node.computeWorldMatrix?.(true);
       return node.getAbsolutePosition();
     }
     if (parts.muzzle) {
       this.root.computeWorldMatrix(true);
+      parts.muzzle.computeWorldMatrix?.(true);
       return parts.muzzle.getAbsolutePosition();
     }
     return new Vector3(this.position.x, this.def.height * 0.6, this.position.z);
@@ -1841,6 +1845,7 @@ export class Building extends Entity {
     if (!this.alive || this.game.over) return;
     this.attackCd = def.cooldown;
     this.recoil = 1;
+    if (this.parts?.muzzle) this.parts.muzzle.computeWorldMatrix?.(true);
     const muzzle = this.parts?.muzzle
       ? this.parts.muzzle.getAbsolutePosition()
       : new Vector3(this.position.x, def.muzzleHeight ?? 2.4, this.position.z);
@@ -1963,9 +1968,10 @@ export class Building extends Entity {
         const pulse = 1 + Math.sin(t * 2.1) * 0.22;
         parts.beacon.scaling.set(pulse, pulse, pulse);
       }
-    } else if (this.type === 'turret') {
-      // Откат спаренных стволов после выстрела.
-      if (parts.barrels) parts.barrels.position.z = 0.8 - this.recoil * 0.22;
+    } else if (this.type === 'turret' && parts.barrels) {
+      // Откат спаренных стволов после выстрела. У GLB-турели нет группы
+      // стволов в локальных координатах примитива, поэтому её дуло не трогаем.
+      parts.barrels.position.z = 0.8 - this.recoil * 0.22;
       if (parts.muzzle) parts.muzzle.position.z = 2.45 - this.recoil * 0.22;
     }
 

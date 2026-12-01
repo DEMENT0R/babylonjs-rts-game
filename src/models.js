@@ -157,11 +157,17 @@ export class ModelFactory {
     // который стоит под землёй на y = -500.
     const byName = new Map();
     const byPath = new Map();
-    const prefix = `${root.name}.`;
     for (const node of root.getDescendants(false)) {
       if (!node.name) continue;
       byName.set(node.name, node);
-      byPath.set(node.name.startsWith(prefix) ? node.name.slice(prefix.length) : node.name, node);
+      // Babylon при клонировании GLB добавляет к имени каждого узла полный
+      // путь родителей, а не только имя корня. Поэтому индексируем все
+      // хвосты имени через точку: путь от шаблона совпадёт с одним из них.
+      const segments = node.name.split('.');
+      for (let i = 0; i < segments.length; i++) {
+        const key = segments.slice(i).join('.');
+        if (!byPath.has(key)) byPath.set(key, node);
+      }
     }
     const pathOf = (node) => {
       const path = [];
