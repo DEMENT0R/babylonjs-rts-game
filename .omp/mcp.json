@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "3dvalley": {
+      "type": "http",
+      "url": "https://3dvalley.com/mcp"
+    }
+  }
+}
