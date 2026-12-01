@@ -143,7 +143,7 @@ export class Entity {
       ? clamp(this.radius * 1.25, 2.2, 4.4)
       : clamp(this.radius * 1.35, 1.2, 2.0);
     this.bar = createBar(factory, this.faction, barWidth);
-    this.barY = this.isBuilding ? this.def.height + 0.7 : this.def.height + 0.45;
+    this.barY = (this.height ?? this.def.height) + (this.isBuilding ? 0.7 : 0.45);
     game.world.addCaster(this.root, this.isBuilding ? 8 : 3);
 
     // Свечение юнитов и интерфейсных элементов не пускаем в bloom:
@@ -218,6 +218,42 @@ export class Entity {
     this.alive = false;
     this.game.onEntityDeath(this, source);
     this.disposeVisual();
+  }
+
+  /** Меняет модель на месте, сохраняя позицию, поворот и выделение. */
+  rebuildModel() {
+    if (!this.alive || !this.root) return;
+    const yaw = this.root.rotation.y;
+    const selected = this.selected;
+    if (this.bar) {
+      this.bar.group.getChildMeshes(false).forEach((mesh) => mesh.dispose());
+      this.bar.group.dispose();
+      this.bar = null;
+    }
+    if (this.ring) {
+      this.ring.dispose();
+      this.ring = null;
+    }
+    this.game.world.removeCaster(this.root);
+    this.root.getChildMeshes(false).forEach((mesh) => mesh.dispose());
+    this.root.dispose();
+
+    this.model = this.isBuilding
+      ? this.game.factory.building(this.type, this.faction)
+      : this.game.factory.unit(this.type, this.faction);
+    if (!this.model) {
+      this.root = null;
+      return;
+    }
+    this.root = this.model.root;
+    this.parts = this.model.parts;
+    this.height = this.model.height;
+    this.root.position.set(this.position.x, 0, this.position.z);
+    this.root.rotation.y = yaw;
+    this.setupVisual();
+    if (this.fogState) this.setFogState(this.fogState);
+    if (selected) this.setSelected(true);
+    this.updateBar();
   }
 
   disposeVisual() {
@@ -1259,45 +1295,71 @@ export class Unit extends Entity {
 
     if (this.type === 'marine') {
       const swing = moving ? Math.sin(this.walkPhase) * 0.55 : 0;
-      this.parts.hips[0].rotation.x = damp(this.parts.hips[0].rotation.x, swing, 12, dt);
-      this.parts.hips[1].rotation.x = damp(this.parts.hips[1].rotation.x, -swing, 12, dt);
-      this.parts.arms[0].rotation.x = damp(this.parts.arms[0].rotation.x, -swing * 0.5, 10, dt);
-      this.parts.arms[1].rotation.x = damp(this.parts.arms[1].rotation.x, swing * 0.35 - 0.05, 10, dt);
-      if (this.parts.gun) this.parts.gun.position.z = 0.55 - this.recoil * 0.12;
+      const hips = this.parts?.hips;
+      const arms = this.parts?.arms;
+      if (hips) {
+        hips[0].rotation.x = damp(hips[0].rotation.x, swing, 12, dt);
+        hips[1].rotation.x = damp(hips[1].rotation.x, -swing, 12, dt);
+      }
+      if (arms) {
+        arms[0].rotation.x = damp(arms[0].rotation.x, -swing * 0.5, 10, dt);
+        arms[1].rotation.x = damp(arms[1].rotation.x, swing * 0.35 - 0.05, 10, dt);
+      }
+      if (this.parts?.gun) this.parts.gun.position.z = 0.55 - this.recoil * 0.12;
     } else if (this.type === 'engineer') {
       const swing = moving ? Math.sin(this.walkPhase) * 0.5 : 0;
-      this.parts.hips[0].rotation.x = damp(this.parts.hips[0].rotation.x, swing, 12, dt);
-      this.parts.hips[1].rotation.x = damp(this.parts.hips[1].rotation.x, -swing, 12, dt);
-      if (this.workTimer > 0) {
-        const work = this.game.elapsed * 15;
-        this.parts.arms[1].rotation.x = -0.85 + Math.sin(work) * 0.5;
-        this.parts.arms[0].rotation.x = -0.35 + Math.cos(work * 0.7) * 0.18;
-        this.parts.wrench.rotation.z = Math.sin(work * 1.4) * 0.35;
-      } else {
-        this.parts.arms[0].rotation.x = damp(this.parts.arms[0].rotation.x, -swing * 0.45, 10, dt);
-        this.parts.arms[1].rotation.x = damp(this.parts.arms[1].rotation.x, swing * 0.45 - 0.05, 10, dt);
-        this.parts.wrench.rotation.z = damp(this.parts.wrench.rotation.z, 0, 8, dt);
+      const hips = this.parts?.hips;
+      const arms = this.parts?.arms;
+      if (hips) {
+        hips[0].rotation.x = damp(hips[0].rotation.x, swing, 12, dt);
+        hips[1].rotation.x = damp(hips[1].rotation.x, -swing, 12, dt);
+      }
+      if (arms) {
+        if (this.workTimer > 0) {
+          const work = this.game.elapsed * 15;
+          arms[1].rotation.x = -0.85 + Math.sin(work) * 0.5;
+          arms[0].rotation.x = -0.35 + Math.cos(work * 0.7) * 0.18;
+        } else {
+          arms[0].rotation.x = damp(arms[0].rotation.x, -swing * 0.45, 10, dt);
+          arms[1].rotation.x = damp(arms[1].rotation.x, swing * 0.45 - 0.05, 10, dt);
+        }
+      }
+      if (this.parts?.wrench) {
+        const wrench = this.parts.wrench;
+        wrench.rotation.z = this.workTimer > 0
+          ? Math.sin(this.game.elapsed * 21) * 0.35
+          : damp(wrench.rotation.z, 0, 8, dt);
       }
     } else if (this.type === 'medic') {
       const swing = moving ? Math.sin(this.walkPhase) * 0.48 : 0;
-      this.parts.hips[0].rotation.x = damp(this.parts.hips[0].rotation.x, swing, 12, dt);
-      this.parts.hips[1].rotation.x = damp(this.parts.hips[1].rotation.x, -swing, 12, dt);
-      if (this.workTimer > 0) {
-        const work = this.game.elapsed * 12;
-        this.parts.arms[0].rotation.x = -1.05 + Math.sin(work) * 0.14;
-        this.parts.arms[0].rotation.z = 0.14;
-        this.parts.arms[1].rotation.x = -0.5 + Math.cos(work * 0.8) * 0.1;
-        if (this.parts.medkit) this.parts.medkit.rotation.z = Math.sin(work * 1.3) * 0.16;
-      } else {
-        this.parts.arms[0].rotation.x = damp(this.parts.arms[0].rotation.x, -swing * 0.4, 10, dt);
-        this.parts.arms[0].rotation.z = damp(this.parts.arms[0].rotation.z, 0, 8, dt);
-        this.parts.arms[1].rotation.x = damp(this.parts.arms[1].rotation.x, swing * 0.4 - 0.05, 10, dt);
-        if (this.parts.medkit) this.parts.medkit.rotation.z = damp(this.parts.medkit.rotation.z, 0, 8, dt);
+      const hips = this.parts?.hips;
+      const arms = this.parts?.arms;
+      if (hips) {
+        hips[0].rotation.x = damp(hips[0].rotation.x, swing, 12, dt);
+        hips[1].rotation.x = damp(hips[1].rotation.x, -swing, 12, dt);
+      }
+      if (arms) {
+        if (this.workTimer > 0) {
+          const work = this.game.elapsed * 12;
+          arms[0].rotation.x = -1.05 + Math.sin(work) * 0.14;
+          arms[0].rotation.z = 0.14;
+          arms[1].rotation.x = -0.5 + Math.cos(work * 0.8) * 0.1;
+        } else {
+          arms[0].rotation.x = damp(arms[0].rotation.x, -swing * 0.4, 10, dt);
+          arms[0].rotation.z = damp(arms[0].rotation.z, 0, 8, dt);
+          arms[1].rotation.x = damp(arms[1].rotation.x, swing * 0.4 - 0.05, 10, dt);
+        }
+      }
+      if (this.parts?.medkit) {
+        const medkit = this.parts.medkit;
+        medkit.rotation.z = this.workTimer > 0
+          ? Math.sin(this.game.elapsed * 15.6) * 0.16
+          : damp(medkit.rotation.z, 0, 8, dt);
       }
     } else if (this.type === 'scout') {
       const spin = moving ? 13 * dt : 0;
-      for (const wheel of this.parts.wheels) wheel.rotation.y += spin;
-      if (this.parts.muzzles) {
+      for (const wheel of this.parts?.wheels ?? []) wheel.rotation.y += spin;
+      if (this.parts?.muzzles) {
         // лёгкое покачивание корпуса
         this.root.rotation.z = Math.sin(this.walkPhase * 0.6) * (moving ? 0.025 : 0);
       }
@@ -1305,16 +1367,20 @@ export class Unit extends Entity {
       const desired = this.target && this.target.alive
         ? yawTo(this.target.position.x - pos.x, this.target.position.z - pos.z) - this.root.rotation.y
         : 0;
-      this.parts.turret.rotation.y = turnTowards(this.parts.turret.rotation.y, desired, dt * 4.4);
-      if (this.parts.barrelGroup) this.parts.barrelGroup.position.z = 0.6 - this.recoil * 0.3;
+      if (this.parts?.turret) {
+        this.parts.turret.rotation.y = turnTowards(this.parts.turret.rotation.y, desired, dt * 4.4);
+      }
+      if (this.parts?.barrelGroup) this.parts.barrelGroup.position.z = 0.6 - this.recoil * 0.3;
       this.root.position.y = 0;
     } else if (this.type === 'artillery') {
       const spin = moving ? 9 * dt : 0;
-      for (const wheel of this.parts.wheels ?? []) wheel.rotation.y += spin;
+      for (const wheel of this.parts?.wheels ?? []) wheel.rotation.y += spin;
       const desired = this.target && this.target.alive
         ? yawTo(this.target.position.x - pos.x, this.target.position.z - pos.z) - this.root.rotation.y
         : 0;
-      this.parts.turret.rotation.y = turnTowards(this.parts.turret.rotation.y, desired, dt * 3.2);
+      if (this.parts?.turret) {
+        this.parts.turret.rotation.y = turnTowards(this.parts.turret.rotation.y, desired, dt * 3.2);
+      }
       this.root.position.y = 0;
     }
 
@@ -1399,6 +1465,30 @@ export class Building extends Entity {
     this.updateBar();
   }
 
+  rebuildModel() {
+    this.fogGhost?.dispose();
+    this.fogGhost = null;
+    this.originalMaterials = null;
+    super.rebuildModel();
+    if (!this.root || this.complete) return;
+    if (!this.ghostMat) {
+      this.ghostMat = this.game.factory.mat('ghostCyan', {
+        color: '#6ceaff',
+        emissive: '#38c8ff',
+        unlit: true,
+        alpha: 0.32,
+        fog: false,
+        backFaceCulling: false,
+      });
+    }
+    this.originalMaterials = new Map();
+    this.root.getChildMeshes(false).forEach((mesh) => {
+      this.originalMaterials.set(mesh, mesh.material);
+      mesh.material = this.ghostMat;
+    });
+    this.applyConstructionVisual();
+  }
+
   /**
    * Пересчитывает прочность и оборонные характеристики постройки с учётом
    * изученных улучшений. Для недостроенного здания сохраняется прогресс.
@@ -1477,7 +1567,9 @@ export class Building extends Entity {
     // Силуэт статичный, поэтому все детали можно склеить в один меш:
     // у больших зданий это десятки draw call'ов, которые в тумане не нужны.
     let visual = root;
-    if (meshes.length > 1 && meshes.every((mesh) => mesh.getClassName?.() === 'Mesh')) {
+    if (this.game.factory.style !== 'glb'
+      && meshes.length > 1
+      && meshes.every((mesh) => mesh.getClassName?.() === 'Mesh')) {
       const merged = Mesh.MergeMeshes(meshes, false, true, undefined, false, false);
       if (merged) {
         merged.name = `fogGhost_${this.id}`;

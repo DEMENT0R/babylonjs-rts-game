@@ -40,6 +40,7 @@ export class Game {
     this.scene = scene;
     this.camera = camera;
     this.factory = factory;
+    this.modelStyle = factory.style;
     this.world = world;
     this.map = world.map;
     this.fx = fx;
@@ -716,6 +717,19 @@ export class Game {
       this.notify(MESSAGES.repairStopped, 'info', 'repair-stop', 0, 3);
     }
     if (this.ui) this.ui.onSelectionChanged();
+    return true;
+  }
+
+  /** Переключает стиль моделей и пересобирает уже существующие объекты. */
+  setModelStyle(style) {
+    const before = this.modelStyle;
+    if (!this.factory.setStyle(style)) return false;
+    this.modelStyle = this.factory.style;
+    if (this.modelStyle === before) return true;
+    for (const entity of this.entities) {
+      if (entity.alive) entity.rebuildModel?.();
+    }
+    this.ui?.renderSelection?.();
     return true;
   }
 

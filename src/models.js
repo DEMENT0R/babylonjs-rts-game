@@ -12,6 +12,7 @@ import {
   Mesh,
 } from './babylon.js';
 import { FACTIONS } from './config.js';
+import { GlbModels } from './glb-models.js';
 import { rngRange } from './utils.js';
 
 const hex = (value) => Color3.FromHexString(value);
@@ -21,6 +22,22 @@ export class ModelFactory {
     this.scene = scene;
     this.materials = new Map();
     this.templates = new Map();
+    this.style = 'primitives';
+    this.glb = new GlbModels(this);
+  }
+
+  /** Загружает GLB-стиль заранее, чтобы переключение было мгновенным. */
+  async preload(style = 'glb') {
+    if (style !== 'glb') return true;
+    return this.glb.preload();
+  }
+
+  /** Переключает источник моделей. GLB доступен только после preload. */
+  setStyle(style) {
+    if (style !== 'primitives' && style !== 'glb') return false;
+    if (style === 'glb' && !this.glb.ready) return false;
+    this.style = style;
+    return true;
   }
 
   color(faction, key) {
@@ -122,8 +139,10 @@ export class ModelFactory {
   cloneTemplate(key, build) {
     let template = this.templates.get(key);
     if (!template) {
+      if (!build) return null;
       template = build();
-      this.optimizeTemplate(template.root, template.parts);
+      if (!template) return null;
+      if (!template.skipOptimize) this.optimizeTemplate(template.root, template.parts);
       template.root.position.y = -500;
       template.root.setEnabled(true);
       template.root.name = `tpl_${key}`;
@@ -224,7 +243,13 @@ export class ModelFactory {
       tank: () => this.buildTank(faction),
       artillery: () => this.buildArtillery(faction),
     }[type];
-    return this.cloneTemplate(`unit:${type}:${faction}`, build);
+    if (!build) return null;
+    const key = `unit:${type}:${faction}`;
+    if (this.style === 'glb' && this.glb.ready) {
+      const glb = this.cloneTemplate(`${key}:glb`, () => this.glb.template(type, faction));
+      if (glb) return glb;
+    }
+    return this.cloneTemplate(`${key}:primitives`, build);
   }
 
   building(type, faction) {
@@ -241,7 +266,13 @@ export class ModelFactory {
       engineering: () => this.buildEngineering(faction),
       rear: () => this.buildRear(faction),
     }[type];
-    return this.cloneTemplate(`building:${type}:${faction}`, build);
+    if (!build) return null;
+    const key = `building:${type}:${faction}`;
+    if (this.style === 'glb' && this.glb.ready) {
+      const glb = this.cloneTemplate(`${key}:glb`, () => this.glb.template(type, faction));
+      if (glb) return glb;
+    }
+    return this.cloneTemplate(`${key}:primitives`, build);
   }
 
   // -------------------------------------------------------------- UNIT: ENGINEER

@@ -8,6 +8,7 @@ const DIFFICULTY_KEY = 'gelios.difficulty.v1';
 const FOG_KEY = 'gelios.fog.v1';
 
 export const GRAPHICS_DEFAULTS = Object.freeze({
+  models: 'primitives',
   shadows: 'medium',
   glow: 'on',
   renderScale: '1',
@@ -19,6 +20,10 @@ export const GRAPHICS_DEFAULTS = Object.freeze({
 
 
 export const GRAPHICS_OPTIONS = {
+  models: [
+    { value: 'primitives' },
+    { value: 'glb' },
+  ],
   shadows: [
     { value: 'high' },
     { value: 'medium' },
@@ -42,10 +47,11 @@ export const GRAPHICS_OPTIONS = {
 };
 
 export class GraphicsSettings {
-  constructor({ engine, glow, world }) {
+  constructor({ engine, glow, world, factory }) {
     this.engine = engine;
     this.glow = glow;
     this.world = world;
+    this.factory = factory;
     this.values = { ...GRAPHICS_DEFAULTS };
     this.onChange = null;
   }
@@ -98,6 +104,13 @@ export class GraphicsSettings {
   }
 
   apply() {
+    if (this.factory && this.factory.style !== this.values.models) {
+      if (this.factory.setStyle(this.values.models) === false) {
+        // GLB-стиль ещё не загрузился: оставляем рабочий стиль и не врём UI.
+        this.values.models = this.factory.style;
+        this.save();
+      }
+    }
     const scale = 1 / Number(this.values.renderScale);
     if (Math.abs(this.engine.getHardwareScalingLevel() - scale) > 1e-6) {
       this.engine.setHardwareScalingLevel(scale);

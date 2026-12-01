@@ -42,7 +42,7 @@ function fatal(err) {
   }
 }
 
-function boot() {
+async function boot() {
   loadLang();
   applyStatic();
   const params = new URLSearchParams(window.location.search);
@@ -135,6 +135,9 @@ function boot() {
   glow.intensity = 0.42;
 
   const factory = new ModelFactory(scene);
+  // GLB-стиль грузим до первой модели: переключение в настройках после этого
+  // не ждёт сеть, а игра стартует уже с выбранным источником моделей.
+  await factory.preload('glb');
   const world = new World(scene, factory, map);
   if (world.sky) glow.addExcludedMesh(world.sky);
   const fx = new Effects(scene);
@@ -142,9 +145,13 @@ function boot() {
   const audio = new AudioEngine({ camera, map });
   fx.onCasingLand = (position) => audio.casing(position);
 
-  const graphics = new GraphicsSettings({ engine, glow, world });
+  const graphics = new GraphicsSettings({ engine, glow, world, factory });
   graphics.load();
-  graphics.apply();
+  if (graphics.get('models') === 'glb' && !factory.glb.ready) {
+    graphics.set('models', 'primitives');
+  } else {
+    graphics.apply();
+  }
 
   const audioSettings = new AudioSettings({ audio });
   audioSettings.load();
@@ -171,6 +178,9 @@ function boot() {
     fogSettings,
     mission,
   });
+  graphics.onChange = (values) => {
+    if (values.models !== game.modelStyle) game.setModelStyle(values.models);
+  };
   const ui = new UI(game);
   const input = new Input(game);
   const gamepad = new GamepadInput(input);
@@ -232,9 +242,5 @@ function boot() {
   }
 }
 
-try {
-  boot();
-} catch (err) {
-  fatal(err);
-}
+boot().catch(fatal);
 
