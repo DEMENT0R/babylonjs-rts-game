@@ -108,7 +108,7 @@ async function boot() {
     'camera',
     Math.atan2(playerHq.z - enemyHq.z, playerHq.x - enemyHq.x),
     0.93,
-    CAMERA.startRadius,
+    CAMERA.startRadius * (window.innerWidth < window.innerHeight ? 1.32 : 1),
     new Vector3(
       playerHq.x + (toEnemyX / toEnemyLen) * 5,
       0,

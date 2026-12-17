@@ -276,17 +276,31 @@ export class Game {
   updateObjectives(silent = false) {
     if (!this.mission || !this.objectives.length || this.over) return;
     let allDone = true;
+    let completed = null;
     for (const objective of this.objectives) {
       const state = this.objectiveProgress(objective);
       objective.progress = state.progress;
       objective.progressText = state.text;
       if (!objective.done && state.progress >= 1) {
         objective.done = true;
+        completed = objective;
         if (!silent) {
           this.notify(t('game.objective.done', { title: objective.title }), 'success', `objective-${objective.index}`, 0, 5);
         }
       }
       if (!objective.done) allDone = false;
+    }
+    if (!allDone && completed && !silent) {
+      const next = this.objectives.find((objective) => !objective.done);
+      if (next) {
+        this.notify(
+          t('game.mission.next', { title: next.title, desc: next.desc }),
+          'hint',
+          `mission-next-${next.index}`,
+          0,
+          9,
+        );
+      }
     }
     if (allDone) this.endGame('victory');
   }

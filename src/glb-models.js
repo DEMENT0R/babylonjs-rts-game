@@ -13,6 +13,8 @@ import {
   TransformNode,
   Color3,
   Vector3,
+  Quaternion,
+  Mesh,
 } from './babylon.js';
 import { FACTIONS, UNITS } from './config.js';
 
@@ -105,6 +107,7 @@ export class GlbModels {
 
     if (spec.native) {
       this.nativeParts(root, body, parts, faction, dims, type);
+      this.optimizeNative(root, parts);
       return { root, parts, height: dims.height, skipOptimize: true };
     }
 
@@ -143,6 +146,18 @@ export class GlbModels {
   }
 
   /**
+   * glTF-загрузчик хранит поворот узлов в rotationQuaternion, а игровая
+   * анимация вращает узлы через Euler-свойства rotation.x/y/z. Переводим
+   * узел в Euler-режим, сохранив исходную ориентацию из кватерниона.
+   */
+  enableEuler(node) {
+    if (!node || !node.rotationQuaternion) return node;
+    node.rotation.copyFrom(node.rotationQuaternion.toEulerAngles());
+    node.rotationQuaternion = null;
+    return node;
+  }
+
+  /**
    * Связывает узлы нативной GLB-модели с частями, которые анимирует движок.
    * Имена узлов в Blender и glTF регистронезависимы для поиска.
    */
@@ -155,9 +170,9 @@ export class GlbModels {
     }
     const node = (name) => byName.get(name.toLowerCase()) ?? null;
 
-    const arms = [node('armLeft'), node('armRight')];
+    const arms = [this.enableEuler(node('armLeft')), this.enableEuler(node('armRight'))];
     if (arms[0] && arms[1]) parts.arms = arms;
-    const legs = [node('legLeft'), node('legRight')];
+    const legs = [this.enableEuler(node('legLeft')), this.enableEuler(node('legRight'))];
     if (legs[0] && legs[1]) parts.hips = legs;
 
     const muzzle = node('muzzle');
@@ -172,19 +187,19 @@ export class GlbModels {
     const casingPort = node('casingPort');
     if (casingPort) parts.casingPort = casingPort;
 
-    const turret = node('turret');
+    const turret = this.enableEuler(node('turret'));
     if (turret) parts.turret = turret;
-    const head = node('head');
+    const head = this.enableEuler(node('head'));
     if (head && type === 'turret') {
       parts.head = head;
       if (!parts.turret) parts.turret = head;
     }
-    const barrelGroup = node('barrelGroup');
+    const barrelGroup = this.enableEuler(node('barrelGroup'));
     if (barrelGroup) {
       parts.barrelGroup = barrelGroup;
       parts.barrelBaseZ = barrelGroup.position.z;
     }
-    const barrels = node('barrels');
+    const barrels = this.enableEuler(node('barrels'));
     if (barrels) {
       parts.barrels = barrels;
       parts.barrelBaseZ = barrels.position.z;
@@ -196,32 +211,34 @@ export class GlbModels {
       parts.gun = gun;
       parts.gunBaseZ = gun.position.z;
     }
-    for (const key of ['wrench', 'medkit', 'toolbox']) {
-      const part = node(key);
+    for (const key of ['wrench', 'medkit']) {
+      const part = this.enableEuler(node(key));
       if (part) parts[key] = part;
     }
+    const toolbox = node('toolbox');
+    if (toolbox) parts.toolbox = toolbox;
 
-    const radar = node('radar');
+    const radar = this.enableEuler(node('radar'));
     if (radar) parts.radar = radar;
     const door = node('door');
     if (door) {
       parts.door = door;
       parts.doorBaseY = door.position.y;
     }
-    const flag = node('flag');
+    const flag = this.enableEuler(node('flag'));
     if (flag) parts.flag = flag;
     const beacon = node('beacon');
     if (beacon) parts.beacon = beacon;
-    const vortex = node('vortex');
+    const vortex = this.enableEuler(node('vortex'));
     if (vortex) parts.vortex = vortex;
     const orb = node('orb');
     if (orb) parts.orb = orb;
-    const pump = node('pump');
+    const pump = this.enableEuler(node('pump'));
     if (pump) {
       parts.pump = pump;
       parts.pumpBase = pump.rotation.z;
     }
-    const crank = node('crank');
+    const crank = this.enableEuler(node('crank'));
     if (crank) parts.crank = crank;
     const flare = node('flare');
     if (flare) parts.flare = flare;
@@ -229,10 +246,78 @@ export class GlbModels {
     // Колёса нативной модели лежат в локальных осях: ось цилиндра — X,
     // поэтому крутятся вокруг rotation.x, а не вокруг rotation.y. Втулки и
     // спицы — дочерние узлы колеса и вращаются вместе с ним.
-    const wheels = nodes.filter((n) => /^wheel\d+$/i.test(cleanName(n)) && n.getTotalVertices?.() > 0);
+    const wheels = nodes
+      .filter((n) => /^wheel\d+$/i.test(cleanName(n)) && n.getTotalVertices?.() > 0)
+      .map((n) => this.enableEuler(n));
     if (wheels.length) {
       parts.wheels = wheels;
       parts.wheelAxis = 'x';
+    }
+  }
+
+  /**
+   * Склеивает статичные меши нативной модели по материалам внутри каждой
+   * жёсткой группы (корень модели и каждый анимируемый узел). Это снижает
+   * число draw call'ов в несколько раз, не ломая иерархию башен, рук, колёс
+   * и дверей: сами шарниры и их локальные трансформации сохраняются.
+   */
+  optimizeNative(root, parts) {
+    const protectedNodes = new Set();
+    const collect = (value) => {
+      if (!value) return;
+      if (Array.isArray(value)) {
+        value.forEach(collect);
+        return;
+      }
+      if (typeof value === 'object' && value.name && typeof value.getClassName === 'function') {
+        protectedNodes.add(value);
+      }
+    };
+    for (const value of Object.values(parts)) collect(value);
+
+    root.computeWorldMatrix(true);
+    const meshes = root.getChildMeshes(false)
+      .filter((mesh) => mesh.getClassName?.() === 'Mesh' && mesh.getTotalVertices?.() > 0);
+    const groups = new Map();
+    for (const mesh of meshes) {
+      if (protectedNodes.has(mesh)) continue;
+      let group = root;
+      let current = mesh.parent;
+      while (current && current !== root) {
+        if (protectedNodes.has(current)) {
+          group = current;
+          break;
+        }
+        current = current.parent;
+      }
+      const material = mesh.material;
+      if (!material) continue;
+      const key = `${group.uniqueId}:${material.uniqueId}`;
+      let entry = groups.get(key);
+      if (!entry) {
+        entry = { group, material, meshes: [] };
+        groups.set(key, entry);
+      }
+      entry.meshes.push(mesh);
+    }
+
+    let mergedCount = 0;
+    for (const { group, material, meshes: list } of groups.values()) {
+      if (list.length < 2) continue;
+      group.computeWorldMatrix(true);
+      const merged = Mesh.MergeMeshes(list, true, true, undefined, false, false);
+      if (!merged) continue;
+      merged.name = `merged_${material.name}_${mergedCount++}`;
+      merged.material = material;
+      merged.isPickable = false;
+      merged.receiveShadows = true;
+      merged.castShadow = true;
+      // MergeMeshes запекает мировые трансформации в вершины. Возвращаем
+      // меш в локальные координаты группы, чтобы он двигался вместе с ней.
+      const inv = group.getWorldMatrix().clone().invert();
+      merged.parent = group;
+      merged.rotationQuaternion = new Quaternion();
+      inv.decompose(merged.scaling, merged.rotationQuaternion, merged.position);
     }
   }
 
@@ -270,6 +355,10 @@ export class GlbModels {
       return null;
     }
     if (faction) this.tint(meshes, faction);
+    for (const mesh of meshes) {
+      mesh.castShadow = true;
+      mesh.receiveShadows = true;
+    }
     const box = this.bounds(meshes);
     if (!finiteBox(box)) {
       root.dispose();
@@ -345,10 +434,10 @@ export class GlbModels {
   }
 
   infantryParts(body, parts, faction) {
-    const armL = this.findNode(body.root, 'armLeft');
-    const armR = this.findNode(body.root, 'armRight');
-    const legL = this.findNode(body.root, 'legLeft');
-    const legR = this.findNode(body.root, 'legRight');
+    const armL = this.enableEuler(this.findNode(body.root, 'armLeft'));
+    const armR = this.enableEuler(this.findNode(body.root, 'armRight'));
+    const legL = this.enableEuler(this.findNode(body.root, 'legLeft'));
+    const legR = this.enableEuler(this.findNode(body.root, 'legRight'));
     if (armL && armR) parts.arms = [armL, armR];
     if (legL && legR) parts.hips = [legL, legR];
     if (armR) {
@@ -458,7 +547,7 @@ export class GlbModels {
   }
 
   artilleryParts(root, body, parts, faction) {
-    const top = this.findNode(body.root, 'Turret_Cannon_Top');
+    const top = this.enableEuler(this.findNode(body.root, 'Turret_Cannon_Top'));
     const pod = new TransformNode('barrelGroup', this.scene);
     pod.parent = top ?? root;
     pod.position.set(0, 0.24, 0.2);
@@ -496,7 +585,7 @@ export class GlbModels {
   }
 
   defenseParts(root, body, parts, faction) {
-    const head = this.findNode(body.root, 'turret');
+    const head = this.enableEuler(this.findNode(body.root, 'turret'));
     const accent = this.factory.factionMat(faction, 'accent');
     const muzzle = new TransformNode('muzzle', this.scene);
     muzzle.parent = head ?? root;

@@ -134,6 +134,7 @@ export class UI {
       missionCard: document.querySelector('.mission'),
       missionLabel: document.querySelector('.mission span'),
       missionText: document.querySelector('.mission b'),
+      mobileObjective: document.querySelector('#mobileObjective'),
     };
     this.mmCtx = this.el.minimap.getContext('2d');
   }
@@ -2495,12 +2496,15 @@ export class UI {
       : t('hud.powerTitle', { produced: s.power.produced, used: s.power.used });
 
     const mission = this.game.mission;
+    let mobileLabel = '';
+    let mobileText = '';
     if (mission?.kind === 'endless' && this.game.endless) {
       const endless = this.game.endless;
       const best = endlessBest(mission);
-      this.el.missionLabel.textContent = t('hud.endlessWave', { wave: endless.waveIndex });
-      this.el.missionText.textContent =
-        t('hud.endlessNext', { in: formatTime(Math.ceil(endless.nextWaveIn)), elapsed: formatTime(this.game.elapsed) });
+      mobileLabel = t('hud.endlessWave', { wave: endless.waveIndex });
+      mobileText = t('hud.endlessNext', { in: formatTime(Math.ceil(endless.nextWaveIn)), elapsed: formatTime(this.game.elapsed) });
+      this.el.missionLabel.textContent = mobileLabel;
+      this.el.missionText.textContent = mobileText;
       this.el.missionCard.title = best
         ? t('hud.endlessBest', { time: formatTime(best.time), waves: best.waves })
         : t('hud.endlessHint');
@@ -2508,19 +2512,29 @@ export class UI {
       const total = this.game.objectives.length;
       const done = this.game.objectives.filter((objective) => objective.done).length;
       const active = this.game.activeObjective();
-      this.el.missionLabel.textContent = mission.kind === 'campaign'
+      mobileLabel = mission.kind === 'campaign'
         ? t('hud.taskProgress', { done: Math.min(done + 1, total), total })
         : t('hud.trialProgress', { done, total });
-      this.el.missionText.textContent = active
+      mobileText = active
         ? `${active.title}${active.progressText ? ` · ${active.progressText}` : ''}`
         : t('hud.tasksDone');
+      this.el.missionLabel.textContent = mobileLabel;
+      this.el.missionText.textContent = mobileText;
       this.el.missionCard.title = this.game.objectives
         .map((objective) => `${objective.done ? '✓' : '—'} ${objective.title}${objective.progressText ? ` (${objective.progressText})` : ''}`)
         .join('\n');
     } else if (this.el.missionText) {
-      this.el.missionLabel.textContent = t('static.missionLabel');
-      this.el.missionText.textContent = t('static.missionDefault');
+      mobileLabel = t('static.missionLabel');
+      mobileText = t('static.missionDefault');
+      this.el.missionLabel.textContent = mobileLabel;
+      this.el.missionText.textContent = mobileText;
       this.el.missionCard.title = '';
+    }
+    if (this.el.mobileObjective) {
+      const line = mobileLabel && mobileText ? `${mobileLabel} · ${mobileText}` : '';
+      if (this.el.mobileObjective.textContent !== line) this.el.mobileObjective.textContent = line;
+      const title = this.el.missionCard?.title ?? '';
+      if (this.el.mobileObjective.title !== title) this.el.mobileObjective.title = title;
     }
   }
 

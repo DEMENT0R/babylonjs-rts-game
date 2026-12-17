@@ -12,6 +12,7 @@ export const ru = {
   'game.kind.trial': 'Испытание',
   'game.mission.begin': '{kind} «{title}». {subtitle}',
   'game.mission.first': 'Задача: {title}. {desc}',
+  'game.mission.next': 'Новая задача: {title}. {desc}',
 
   // --- начало партии и подсказки
   'game.begin.link': 'Связь установлена. Командование колонией за вами.',
@@ -129,6 +130,7 @@ export const en = {
   'game.kind.trial': 'Trial',
   'game.mission.begin': '{kind} "{title}". {subtitle}',
   'game.mission.first': 'Objective: {title}. {desc}',
+  'game.mission.next': 'New objective: {title}. {desc}',
 
   // --- match start and hints
   'game.begin.link': 'Link established. The colony is under your command.',

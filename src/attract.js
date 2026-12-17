@@ -13,7 +13,7 @@ import { angleDiff, clamp, damp, dist } from './utils.js';
 const MAX_PER_SIDE = 6;
 const SPAWN_INTERVAL = 2.4;
 // Через сколько секунд без ввода карточка меню уходит, оставляя один бой.
-const IDLE_HIDE = 9;
+const IDLE_HIDE = 20;
 // Состав волн: пехота, техника и один медик, чтобы в кадре было движение.
 const ROSTER = ['marine', 'marine', 'tank', 'medic', 'marine', 'artillery', 'scout'];
 
@@ -40,6 +40,9 @@ export class AttractMode {
     this.spawnCount = 0;
     this.idle = 0;
     this.idleShown = false;
+    this.canHover = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(hover: hover)').matches
+      : true;
     this.focusX = 0;
     this.focusZ = 0;
     this.onActivity = () => {
@@ -267,6 +270,11 @@ export class AttractMode {
     }
 
     this.idle += dt;
+    // Не прячем меню, пока пользователь читает его: курсор над карточкой
+    // или фокус внутри неё удерживают стартовый экран на месте.
+    const reading = (this.canHover && card.matches(':hover'))
+      || (document.activeElement && card.contains(document.activeElement));
+    if (reading) this.idle = 0;
     const shown = this.idle > IDLE_HIDE;
     if (shown === this.idleShown) return;
     this.idleShown = shown;

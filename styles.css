@@ -3162,8 +3162,8 @@ body.overlay-open #touch-controls {
 
 .tc-pad {
   display: grid;
-  grid-template-columns: repeat(3, 34px);
-  grid-template-rows: repeat(3, 34px);
+  grid-template-columns: repeat(3, 40px);
+  grid-template-rows: repeat(3, 40px);
   gap: 3px;
 }
 
@@ -3175,14 +3175,14 @@ body.overlay-open #touch-controls {
 
 .tc-tools {
   display: grid;
-  grid-template-columns: repeat(5, 30px);
+  grid-template-columns: repeat(5, 38px);
   gap: 3px;
 }
 
 /* Поворот здания виден только в режиме размещения. */
 .tc-place {
   display: none;
-  grid-template-columns: repeat(2, 34px);
+  grid-template-columns: repeat(2, 40px);
   gap: 3px;
   justify-content: end;
 }
@@ -3192,14 +3192,14 @@ body.mode-place .tc-place {
 }
 
 .tc-btn {
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: 1px solid rgba(79, 210, 255, 0.42);
   background: rgba(5, 14, 20, 0.72);
   color: var(--cyan-soft);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
   display: grid;
   place-items: center;
@@ -3210,9 +3210,9 @@ body.mode-place .tc-place {
 }
 
 .tc-tools .tc-btn {
-  width: 30px;
-  height: 30px;
-  font-size: 12px;
+  width: 38px;
+  height: 38px;
+  font-size: 13px;
 }
 
 .tc-btn.is-active {
@@ -3306,8 +3306,8 @@ body.mode-patrol .tc-cancel {
 
   .res-copy small {
     margin-top: 2px;
-    font-size: 5.5px;
-    letter-spacing: 0.1em;
+    font-size: 6.5px;
+    letter-spacing: 0.08em;
   }
 
   .top-right {
@@ -3320,8 +3320,8 @@ body.mode-patrol .tc-cancel {
   }
 
   .icon-btn {
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
   }
 
   #feed {
@@ -3339,7 +3339,7 @@ body.mode-patrol .tc-cancel {
 
   .msg {
     padding: 4px 7px;
-    font-size: 8px;
+    font-size: 9.5px;
   }
 
   #hud-bottom {
@@ -3357,11 +3357,11 @@ body.mode-patrol .tc-cancel {
   .panel-head {
     padding-bottom: 3px;
     margin-bottom: 3px;
-    font-size: 6.5px;
+    font-size: 7.5px;
   }
 
   .panel-tag {
-    font-size: 6.5px;
+    font-size: 7.5px;
   }
 
   .minimap-frame {
@@ -3420,11 +3420,11 @@ body.mode-patrol .tc-cancel {
 
   .portrait-faction,
   .portrait-count {
-    font-size: 5px;
+    font-size: 6px;
   }
 
   .sel-role {
-    font-size: 6px;
+    font-size: 7px;
   }
 
   .sel-name {
@@ -3438,21 +3438,21 @@ body.mode-patrol .tc-cancel {
   }
 
   .hpbar b {
-    font-size: 6px;
+    font-size: 7px;
   }
 
   .sel-stats {
     flex-wrap: wrap;
     gap: 2px 7px;
-    font-size: 6px;
+    font-size: 7px;
   }
 
   .sel-stats b {
-    font-size: 7.5px;
+    font-size: 8.5px;
   }
 
   .sel-note {
-    font-size: 6.5px;
+    font-size: 7.5px;
   }
 
   .chips,
@@ -3516,34 +3516,32 @@ body.mode-patrol .tc-cancel {
   }
 
   .cmd-label {
-    font-size: 6.8px;
+    font-size: 8px;
   }
 
   .cmd-cost {
     margin-top: 1px;
-    font-size: 6.4px;
+    font-size: 7px;
   }
 
   .cmd-key {
     top: 2px;
     right: 2px;
-    font-size: 6.5px;
+    font-size: 7px;
     line-height: 10px;
   }
 
   .cmd-empty-state b {
-    font-size: 7px;
+    font-size: 8px;
   }
 
   .cmd-empty-state small {
-    font-size: 6.5px;
+    font-size: 7.5px;
   }
 
   #touch-controls {
     bottom: calc(var(--hud-bottom-height) + 8px + env(safe-area-inset-bottom));
     right: 8px;
-    transform: scale(0.92);
-    transform-origin: bottom right;
   }
 
   .squad-rail {
@@ -3743,7 +3741,7 @@ body.mode-patrol .tc-cancel {
   }
 
   .res-copy small {
-    font-size: 5px;
+    font-size: 6.5px;
     letter-spacing: 0.04em;
   }
 
@@ -3813,7 +3811,7 @@ body.mode-patrol .tc-cancel {
   }
 
   .sel-name {
-    font-size: 10.5px;
+    font-size: 11.5px;
   }
 
   .sel-stats {
@@ -3821,21 +3819,21 @@ body.mode-patrol .tc-cancel {
   }
 
   .cmd-grid {
-    grid-auto-rows: minmax(44px, 1fr);
+    grid-auto-rows: minmax(46px, 1fr);
   }
 
   .cmd-label {
     -webkit-line-clamp: 2;
-    font-size: 6.7px;
+    font-size: 8px;
   }
 
   .cmd-icon {
-    width: 16px;
-    height: 16px;
+    width: 17px;
+    height: 17px;
   }
 
   .cmd-cost {
-    font-size: 6.2px;
+    font-size: 7px;
   }
 
   #feed {
@@ -3844,37 +3842,37 @@ body.mode-patrol .tc-cancel {
   }
 
   .msg {
-    font-size: 7.5px;
+    font-size: 9px;
   }
 
   .tc-pad {
-    grid-template-columns: repeat(3, 30px);
-    grid-template-rows: repeat(3, 30px);
+    grid-template-columns: repeat(3, 40px);
+    grid-template-rows: repeat(3, 40px);
   }
 
   .tc-btn {
-    width: 30px;
-    height: 30px;
-    font-size: 11px;
+    width: 40px;
+    height: 40px;
+    font-size: 14px;
   }
 
   .tc-tools {
-    grid-template-columns: repeat(5, 27px);
+    grid-template-columns: repeat(5, 38px);
   }
 
   .tc-tools .tc-btn {
-    width: 27px;
-    height: 27px;
-    font-size: 10px;
+    width: 38px;
+    height: 38px;
+    font-size: 13px;
   }
 
   .tc-place {
-    grid-template-columns: repeat(2, 30px);
+    grid-template-columns: repeat(2, 40px);
   }
 
   .tc-place .tc-btn {
-    width: 30px;
-    height: 30px;
+    width: 40px;
+    height: 40px;
   }
 
   #touch-controls {
@@ -4092,5 +4090,74 @@ body.attract-idle .attract-hint {
 
   body.attract-idle .overlay--attract {
     background: transparent;
+  }
+}
+
+/* ------------------------------------------- MOBILE OBJECTIVE & TOUCH TARGETS */
+/* На узких экранах верхняя строка задач скрыта, поэтому текущая задача
+   выносится отдельной строкой под шапкой — она всегда видна в бою. */
+.mobile-objective {
+  display: none;
+  position: absolute;
+  top: calc(58px + env(safe-area-inset-top));
+  left: 8px;
+  right: 8px;
+  z-index: 25;
+  align-items: center;
+  padding: 5px 9px;
+  border-left: 2px solid var(--amber);
+  background: linear-gradient(90deg, rgba(6, 16, 22, 0.95), rgba(6, 16, 22, 0.72));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  color: #d9f5ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+@media (max-width: 930px) {
+  body:not(.overlay-open):not(.attract) .mobile-objective {
+    display: flex;
+  }
+
+  .mobile-objective {
+    right: calc(8px + var(--squad-rail-width, 0px) + 6px);
+  }
+
+  #feed {
+    top: calc(92px + env(safe-area-inset-top));
+    right: calc(8px + var(--squad-rail-width, 0px) + 6px);
+    width: auto;
+  }
+}
+
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 860px), (max-height: 560px) {
+  .cmd-grid.is-dense .cmd-label {
+    font-size: 8px;
+  }
+
+  #minimap-panel .panel-tag {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .mobile-objective {
+    right: calc(8px + var(--squad-rail-width, 0px) + 6px + 200px);
+  }
+
+  #feed {
+    width: min(360px, 45vw);
+    right: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .mobile-objective {
+    font-size: 9px;
   }
 }
