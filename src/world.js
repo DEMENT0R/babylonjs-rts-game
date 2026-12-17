@@ -47,7 +47,6 @@ export class World {
     this.scene = scene;
     this.factory = factory;
     this.map = map;
-    this.oilPatches = [];
     this.rocks = [];
     this.obstacles = [];
     this.walls = [];
@@ -58,15 +57,62 @@ export class World {
     // камни и руины висят яркими пятнами в чёрном тумане.
     this.fogTargets = [];
     this.casterRoots = new Map();
-    this.rng = mulberry32((map.seed ^ 0x7e11a5) >>> 0);
+    this.theme = factory.theme;
+    this.decorRoots = [];
+    this.lastFog = null;
+    this.oilPatches = (map.oilPatches ?? []).map((info) => ({
+      x: info.x,
+      z: info.z,
+      radius: info.radius ?? 4.4,
+      owner: info.owner ?? null,
+      rotation: info.rotation ?? 0,
+      derrick: null,
+      root: null,
+    }));
     this._buildLights();
     this._buildSky();
     this._buildGround();
-    this._buildOil();
+    this._buildOilVisuals();
     this._buildWalls();
     this._buildDecor();
     this._buildHorizon();
     this._buildDust();
+  }
+
+  /** Перестраивает декор и месторождения под выбранную тему. */
+  setTheme(theme) {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    this._clearDecor();
+    this._buildDecor();
+    this._buildOilVisuals();
+    if (this.lastFog) this.applyFogVisibility(this.lastFog);
+  }
+
+  _track(root) {
+    if (root) this.decorRoots.push(root);
+  }
+
+  _disposeRoot(root) {
+    if (!root) return;
+    if (root.getChildMeshes) {
+      for (const mesh of root.getChildMeshes(false)) {
+        if (mesh !== root) mesh.dispose();
+      }
+    }
+    root.dispose?.();
+  }
+
+  _clearDecor() {
+    // Инстансы добавлены после источников — удаляем в обратном порядке.
+    for (let i = this.decorRoots.length - 1; i >= 0; i--) {
+      this._disposeRoot(this.decorRoots[i]);
+    }
+    this.decorRoots.length = 0;
+    this.fogTargets = this.fogTargets.filter((target) => target.group !== 'decor');
+    this.rocks = [];
+    this.obstacles = this.obstacles.filter((o) => o.kind !== 'rock' && o.kind !== 'crate');
+    for (const patch of this.oilPatches) patch.root = null;
   }
 
   get style() {
@@ -376,29 +422,39 @@ export class World {
     return sources;
   }
 
-  _buildOil() {
+  _buildOilVisuals() {
+    if (this.factory.hasThemeDecor('oil')) {
+      for (const patch of this.oilPatches) {
+        const model = this.factory.themeDecor('oil');
+        if (!model) continue;
+        const root = model.root;
+        root.position.set(patch.x, 0, patch.z);
+        root.rotation.y = patch.rotation;
+        for (const mesh of root.getChildMeshes(false)) {
+          mesh.isPickable = true;
+          mesh.receiveShadows = false;
+          mesh.metadata = { oilPatch: patch };
+        }
+        this._track(root);
+        this._addFogTarget(root, patch.x, patch.z, 'decor');
+        patch.root = root;
+      }
+      return;
+    }
     const template = this.factory.buildOilPatch();
     const sources = this._makeSources(template.root);
-    this.map.oilPatches.forEach((info, index) => {
-      const patch = {
-        x: info.x,
-        z: info.z,
-        radius: info.radius ?? 4.4,
-        owner: info.owner ?? null,
-        rotation: info.rotation ?? 0,
-        derrick: null,
-        root: null,
-      };
+    for (const source of sources) this._track(source);
+    this.oilPatches.forEach((patch, index) => {
       for (const source of sources) {
         const inst = source.createInstance(`oil_${index}_${source.name}`);
-        inst.position.set(info.x, 0, info.z);
+        inst.position.set(patch.x, 0, patch.z);
         inst.rotation.y = patch.rotation;
         inst.isPickable = true;
         inst.receiveShadows = false;
         inst.metadata = { oilPatch: patch };
-        this._addFogTarget(inst, info.x, info.z);
+        this._track(inst);
+        this._addFogTarget(inst, patch.x, patch.z, 'decor');
       }
-      this.oilPatches.push(patch);
     });
   }
 
@@ -490,68 +546,132 @@ export class World {
     });
   }
 
+  _modelRadius(root) {
+    root.computeWorldMatrix?.(true);
+    let radius = 0;
+    for (const mesh of root.getChildMeshes(false)) {
+      mesh.computeWorldMatrix(true);
+      const sphere = mesh.getBoundingInfo?.()?.boundingSphere;
+      if (sphere) radius = Math.max(radius, sphere.radiusWorld || sphere.radius || 0);
+    }
+    return radius || 1.2;
+  }
+
   _buildDecor() {
-    const rng = this.rng;
+    const rng = mulberry32((this.map.seed ^ 0x7e11a5) >>> 0);
     const { rocks, crates, crystals, pebbles } = this.map.decor;
 
-    // Камни: несколько базовых форм, дальше — инстансы по данным карты.
-    const rockSources = [];
-    for (let i = 0; i < 4; i++) {
-      rockSources.push(this._bakeSource(this.factory.buildRock(rng)));
-    }
-    rocks.forEach((info, index) => {
-      const source = rockSources[info.source % rockSources.length];
-      const inst = source.createInstance(`rock_${index}`);
-      inst.position.set(info.x, 0.04, info.z);
-      inst.rotation.set(0, info.yaw ?? 0, 0);
-      inst.scaling.set(info.scale, info.scale * (info.squash ?? 1), info.scale);
-      const baseRadius = source.getBoundingInfo().boundingSphere.radius;
-      const radius = Math.max(1.1, baseRadius * info.scale * 0.72);
-      this.rocks.push({ x: info.x, z: info.z, radius });
-      this.obstacles.push({ x: info.x, z: info.z, radius, kind: 'rock' });
-      this._addFogTarget(inst, info.x, info.z);
-    });
-
-    // Кристаллы: один источник, инстансы с разной высотой и наклоном.
-    const crystalMat = this.factory.mat('crystal', {
-      color: '#5cd8ff',
-      emissive: '#3ab8e8',
-      unlit: false,
-      specular: 0.8,
-      shininess: 100,
-    });
-    const crystalSrc = MeshBuilder.CreateCylinder('crystalSrc', {
-      diameterTop: 0.05,
-      diameterBottom: 0.5,
-      height: 1,
-      tessellation: 5,
-    }, this.scene);
-    crystalSrc.position.y = 0.5;
-    crystalSrc.material = crystalMat;
-    this._bakeSource(crystalSrc);
-
-    crystals.forEach((info, index) => {
-      const inst = crystalSrc.createInstance(`crystal_${index}`);
-      inst.position.set(info.x, -0.05, info.z);
-      inst.scaling.set(info.scaleX, info.scaleY, info.scaleZ);
-      inst.rotation.set(info.rx, info.ry, info.rz);
-      inst.isPickable = false;
-      this._addFogTarget(inst, info.x, info.z);
-    });
-
-    // Ящики: 2 источника материалов, инстансы по данным карты.
-    const crateSources = this._makeSources(this.factory.buildCrateProp(1));
-    crates.forEach((info, index) => {
-      for (const source of crateSources) {
-        const inst = source.createInstance(`crate_${index}_${source.name}`);
-        inst.position.set(info.x, 0, info.z);
-        inst.rotation.y = info.yaw ?? 0;
-        inst.scaling.setAll(info.scale);
-        inst.isPickable = false;
-        this._addFogTarget(inst, info.x, info.z);
+    // Камни: тема может дать свои модели, иначе — процедурные валуны.
+    if (this.factory.hasThemeDecor('rock')) {
+      rocks.forEach((info, index) => {
+        const model = this.factory.themeDecor('rock', info.source ?? index);
+        if (!model) return;
+        const root = model.root;
+        const baseRadius = this._modelRadius(root);
+        root.position.set(info.x, 0.04, info.z);
+        root.rotation.set(0, info.yaw ?? 0, 0);
+        root.scaling.set(info.scale, info.scale * (info.squash ?? 1), info.scale);
+        const radius = Math.max(1.1, baseRadius * info.scale * 0.72);
+        this.rocks.push({ x: info.x, z: info.z, radius });
+        this.obstacles.push({ x: info.x, z: info.z, radius, kind: 'rock' });
+        this._track(root);
+        this._addFogTarget(root, info.x, info.z, 'decor');
+      });
+    } else {
+      const rockSources = [];
+      for (let i = 0; i < 4; i++) {
+        const source = this._bakeSource(this.factory.buildRock(rng));
+        rockSources.push(source);
+        this._track(source);
       }
-      this.obstacles.push({ x: info.x, z: info.z, radius: 0.75 * info.scale, kind: 'crate' });
-    });
+      rocks.forEach((info, index) => {
+        const source = rockSources[info.source % rockSources.length];
+        const inst = source.createInstance(`rock_${index}`);
+        inst.position.set(info.x, 0.04, info.z);
+        inst.rotation.set(0, info.yaw ?? 0, 0);
+        inst.scaling.set(info.scale, info.scale * (info.squash ?? 1), info.scale);
+        const baseRadius = source.getBoundingInfo().boundingSphere.radius;
+        const radius = Math.max(1.1, baseRadius * info.scale * 0.72);
+        this.rocks.push({ x: info.x, z: info.z, radius });
+        this.obstacles.push({ x: info.x, z: info.z, radius, kind: 'rock' });
+        this._track(inst);
+        this._addFogTarget(inst, info.x, info.z, 'decor');
+      });
+    }
+
+    // Кристаллы.
+    if (this.factory.hasThemeDecor('crystal')) {
+      crystals.forEach((info) => {
+        const model = this.factory.themeDecor('crystal');
+        if (!model) return;
+        const root = model.root;
+        root.position.set(info.x, -0.05, info.z);
+        root.scaling.set(info.scaleX, info.scaleY, info.scaleZ);
+        root.rotation.set(info.rx, info.ry, info.rz);
+        for (const mesh of root.getChildMeshes(false)) mesh.isPickable = false;
+        this._track(root);
+        this._addFogTarget(root, info.x, info.z, 'decor');
+      });
+    } else {
+      const crystalMat = this.factory.mat('crystal', {
+        color: '#5cd8ff',
+        emissive: '#3ab8e8',
+        unlit: false,
+        specular: 0.8,
+        shininess: 100,
+      });
+      const crystalSrc = MeshBuilder.CreateCylinder('crystalSrc', {
+        diameterTop: 0.05,
+        diameterBottom: 0.5,
+        height: 1,
+        tessellation: 5,
+      }, this.scene);
+      crystalSrc.position.y = 0.5;
+      crystalSrc.material = crystalMat;
+      this._bakeSource(crystalSrc);
+      this._track(crystalSrc);
+
+      crystals.forEach((info, index) => {
+        const inst = crystalSrc.createInstance(`crystal_${index}`);
+        inst.position.set(info.x, -0.05, info.z);
+        inst.scaling.set(info.scaleX, info.scaleY, info.scaleZ);
+        inst.rotation.set(info.rx, info.ry, info.rz);
+        inst.isPickable = false;
+        this._track(inst);
+        this._addFogTarget(inst, info.x, info.z, 'decor');
+      });
+    }
+
+    // Ящики.
+    if (this.factory.hasThemeDecor('crate')) {
+      crates.forEach((info) => {
+        const model = this.factory.themeDecor('crate');
+        if (!model) return;
+        const root = model.root;
+        root.position.set(info.x, 0, info.z);
+        root.rotation.y = info.yaw ?? 0;
+        root.scaling.setAll(info.scale);
+        for (const mesh of root.getChildMeshes(false)) mesh.isPickable = false;
+        this.obstacles.push({ x: info.x, z: info.z, radius: 0.75 * info.scale, kind: 'crate' });
+        this._track(root);
+        this._addFogTarget(root, info.x, info.z, 'decor');
+      });
+    } else {
+      const crateSources = this._makeSources(this.factory.buildCrateProp(1));
+      for (const source of crateSources) this._track(source);
+      crates.forEach((info, index) => {
+        for (const source of crateSources) {
+          const inst = source.createInstance(`crate_${index}_${source.name}`);
+          inst.position.set(info.x, 0, info.z);
+          inst.rotation.y = info.yaw ?? 0;
+          inst.scaling.setAll(info.scale);
+          inst.isPickable = false;
+          this._track(inst);
+          this._addFogTarget(inst, info.x, info.z, 'decor');
+        }
+        this.obstacles.push({ x: info.x, z: info.z, radius: 0.75 * info.scale, kind: 'crate' });
+      });
+    }
 
     // Пограничные столбы: 2 источника на весь периметр.
     const postMat = this.factory.mat('post', { color: '#2e3a40', specular: 0.2 });
@@ -564,12 +684,14 @@ export class World {
     const postSource = Mesh.MergeMeshes([postBody, postCap], true, true, undefined, false, false);
     postSource.material = postMat;
     this._bakeSource(postSource);
+    this._track(postSource);
 
     const postLightMat = this.factory.mat('postlight', { color: '#ff5a3c', emissive: '#ff3a1e', unlit: true });
     const postLight = MeshBuilder.CreateSphere('postLightSrc', { diameter: 0.22, segments: 5 }, this.scene);
     postLight.position.y = 2.18;
     postLight.material = postLightMat;
     this._bakeSource(postLight);
+    this._track(postLight);
 
     for (const side of [-1, 1]) {
       for (let i = -MAP.half; i <= MAP.half; i += 20) {
@@ -583,6 +705,8 @@ export class World {
           const l = postLight.createInstance(`postlight_${x}_${z}`);
           l.position.set(x, 0, z);
           l.isPickable = false;
+          this._track(p);
+          this._track(l);
         }
       }
     }
@@ -602,10 +726,12 @@ export class World {
       );
       inst.position.set(info.x, 0.08, info.z);
       inst.rotation.y = info.yaw ?? 0;
-      this._addFogTarget(inst, info.x, info.z);
+      this._track(inst);
+      this._addFogTarget(inst, info.x, info.z, 'decor');
     });
     pebble.position.y = -500;
     pebble.isPickable = false;
+    this._track(pebble);
   }
 
   _buildHorizon() {
@@ -667,13 +793,14 @@ export class World {
   }
 
   /** Объект декора, который должен прятаться в неисследованной части карты. */
-  _addFogTarget(mesh, x, z) {
-    if (mesh) this.fogTargets.push({ mesh, x, z, seen: true });
+  _addFogTarget(mesh, x, z, group = 'static') {
+    if (mesh) this.fogTargets.push({ mesh, x, z, seen: true, group });
   }
 
   /** Прячет декор и месторождения в той части карты, где игрок ещё не был. */
   applyFogVisibility(fog) {
     if (!fog) return;
+    this.lastFog = fog;
     for (const target of this.fogTargets) {
       const seen = fog.isExplored('player', target.x, target.z);
       if (target.seen === seen) continue;

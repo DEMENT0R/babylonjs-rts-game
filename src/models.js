@@ -13,6 +13,7 @@ import {
 } from './babylon.js';
 import { FACTIONS } from './config.js';
 import { GlbModels } from './glb-models.js';
+import { THEMES, DEFAULT_THEME, getTheme } from './themes.js';
 import { rngRange } from './utils.js';
 
 const hex = (value) => Color3.FromHexString(value);
@@ -22,22 +23,47 @@ export class ModelFactory {
     this.scene = scene;
     this.materials = new Map();
     this.templates = new Map();
-    this.style = 'primitives';
-    this.glb = new GlbModels(this);
+    this.theme = DEFAULT_THEME;
+    this.glbThemes = new Map();
+    for (const theme of THEMES) {
+      if (theme.kind === 'glb') this.glbThemes.set(theme.id, new GlbModels(this, theme));
+    }
   }
 
-  /** Загружает GLB-стиль заранее, чтобы переключение было мгновенным. */
-  async preload(style = 'glb') {
-    if (style !== 'glb') return true;
-    return this.glb.preload();
+  /** Заранее загружает GLB всех тем, чтобы переключение было мгновенным. */
+  async preload() {
+    const results = await Promise.all(
+      [...this.glbThemes.values()].map((provider) => provider.preload()),
+    );
+    return results.every(Boolean);
   }
 
-  /** Переключает источник моделей. GLB доступен только после preload. */
-  setStyle(style) {
-    if (style !== 'primitives' && style !== 'glb') return false;
-    if (style === 'glb' && !this.glb.ready) return false;
-    this.style = style;
+  /** Переключает тему. GLB-тема доступна только после preload. */
+  setTheme(id) {
+    const theme = getTheme(id);
+    if (!theme) return false;
+    if (theme.kind === 'glb') {
+      const provider = this.glbThemes.get(theme.id);
+      if (!provider?.ready) return false;
+    }
+    this.theme = theme.id;
     return true;
+  }
+
+  /** Есть ли у текущей темы модель декора данного вида. */
+  hasThemeDecor(kind) {
+    const theme = getTheme(this.theme);
+    if (theme?.kind !== 'glb' || !theme.decor?.[kind]) return false;
+    return Boolean(this.glbThemes.get(theme.id)?.ready);
+  }
+
+  /** Модель декора текущей темы или null, если тема её не переопределяет. */
+  themeDecor(kind, index = 0) {
+    const theme = getTheme(this.theme);
+    if (theme?.kind !== 'glb') return null;
+    const provider = this.glbThemes.get(theme.id);
+    if (!provider?.ready) return null;
+    return provider.decor(kind, index);
   }
 
   color(faction, key) {
@@ -251,11 +277,7 @@ export class ModelFactory {
     }[type];
     if (!build) return null;
     const key = `unit:${type}:${faction}`;
-    if (this.style === 'glb' && this.glb.ready) {
-      const glb = this.cloneTemplate(`${key}:glb`, () => this.glb.template(type, faction));
-      if (glb) return glb;
-    }
-    return this.cloneTemplate(`${key}:primitives`, build);
+    return this.themed(`${key}:${this.theme}`, type, faction, build);
   }
 
   building(type, faction) {
@@ -274,11 +296,21 @@ export class ModelFactory {
     }[type];
     if (!build) return null;
     const key = `building:${type}:${faction}`;
-    if (this.style === 'glb' && this.glb.ready) {
-      const glb = this.cloneTemplate(`${key}:glb`, () => this.glb.template(type, faction));
-      if (glb) return glb;
+    return this.themed(`${key}:${this.theme}`, type, faction, build);
+  }
+
+  /** Модель из GLB текущей темы, если она задана, иначе классическая. */
+  themed(key, type, faction, build) {
+    const theme = getTheme(this.theme);
+    const spec = theme?.kind === 'glb' ? theme.models?.[type] : null;
+    if (spec?.file) {
+      const provider = this.glbThemes.get(theme.id);
+      if (provider?.ready) {
+        const model = this.cloneTemplate(`${key}:glb`, () => provider.template(type, faction));
+        if (model) return { ...model, glb: true };
+      }
     }
-    return this.cloneTemplate(`${key}:primitives`, build);
+    return { ...this.cloneTemplate(`${key}:primitives`, build), glb: false };
   }
 
   // -------------------------------------------------------------- UNIT: ENGINEER

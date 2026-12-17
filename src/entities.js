@@ -1309,7 +1309,9 @@ export class Unit extends Entity {
         arms[0].rotation.x = damp(arms[0].rotation.x, -swing * 0.5, 10, dt);
         arms[1].rotation.x = damp(arms[1].rotation.x, swing * 0.35 - 0.05, 10, dt);
       }
-      if (this.parts?.gun) this.parts.gun.position.z = 0.55 - this.recoil * 0.12;
+      if (this.parts?.gun) {
+        this.parts.gun.position.z = (this.parts.gunBaseZ ?? 0.55) - this.recoil * 0.12;
+      }
     } else if (this.type === 'engineer') {
       const swing = moving ? Math.sin(this.walkPhase) * 0.5 : 0;
       const hips = this.parts?.hips;
@@ -1362,7 +1364,8 @@ export class Unit extends Entity {
       }
     } else if (this.type === 'scout') {
       const spin = moving ? 13 * dt : 0;
-      for (const wheel of this.parts?.wheels ?? []) wheel.rotation.y += spin;
+      const wheelAxis = this.parts?.wheelAxis ?? 'y';
+      for (const wheel of this.parts?.wheels ?? []) wheel.rotation[wheelAxis] += spin;
       if (this.parts?.muzzles) {
         // лёгкое покачивание корпуса
         this.root.rotation.z = Math.sin(this.walkPhase * 0.6) * (moving ? 0.025 : 0);
@@ -1374,11 +1377,14 @@ export class Unit extends Entity {
       if (this.parts?.turret) {
         this.parts.turret.rotation.y = turnTowards(this.parts.turret.rotation.y, desired, dt * 4.4);
       }
-      if (this.parts?.barrelGroup) this.parts.barrelGroup.position.z = 0.6 - this.recoil * 0.3;
+      if (this.parts?.barrelGroup) {
+        this.parts.barrelGroup.position.z = (this.parts.barrelBaseZ ?? 0.6) - this.recoil * 0.3;
+      }
       this.root.position.y = 0;
     } else if (this.type === 'artillery') {
       const spin = moving ? 9 * dt : 0;
-      for (const wheel of this.parts?.wheels ?? []) wheel.rotation.y += spin;
+      const wheelAxis = this.parts?.wheelAxis ?? 'y';
+      for (const wheel of this.parts?.wheels ?? []) wheel.rotation[wheelAxis] += spin;
       const desired = this.target && this.target.alive
         ? yawTo(this.target.position.x - pos.x, this.target.position.z - pos.z) - this.root.rotation.y
         : 0;
@@ -1571,7 +1577,7 @@ export class Building extends Entity {
     // Силуэт статичный, поэтому все детали можно склеить в один меш:
     // у больших зданий это десятки draw call'ов, которые в тумане не нужны.
     let visual = root;
-    if (this.game.factory.style !== 'glb'
+    if (!model.glb
       && meshes.length > 1
       && meshes.every((mesh) => mesh.getClassName?.() === 'Mesh')) {
       const merged = Mesh.MergeMeshes(meshes, false, true, undefined, false, false);
@@ -1951,9 +1957,6 @@ export class Building extends Entity {
         parts.flare.scaling.set(1, flick, 1);
       }
     } else if (this.type === 'barracks') {
-      const target = this.queue.length ? 1 : 0;
-      this.door = damp(this.door, target, 4, dt);
-      if (parts.door) parts.door.position.y = (parts.doorBaseY ?? 1.02) + this.door * 1.5;
       if (parts.flag) parts.flag.rotation.y = Math.PI / 2 + Math.sin(t * 1.2) * 0.1;
     } else if (this.type === 'lab') {
       // Во время исследования тарелка вращается быстрее — здание «работает».
@@ -1969,10 +1972,18 @@ export class Building extends Entity {
         parts.beacon.scaling.set(pulse, pulse, pulse);
       }
     } else if (this.type === 'turret' && parts.barrels) {
-      // Откат спаренных стволов после выстрела. У GLB-турели нет группы
-      // стволов в локальных координатах примитива, поэтому её дуло не трогаем.
-      parts.barrels.position.z = 0.8 - this.recoil * 0.22;
-      if (parts.muzzle) parts.muzzle.position.z = 2.45 - this.recoil * 0.22;
+      // Откат спаренных стволов после выстрела.
+      parts.barrels.position.z = (parts.barrelBaseZ ?? 0.8) - this.recoil * 0.22;
+      if (parts.muzzle) {
+        parts.muzzle.position.z = (parts.muzzleBaseZ ?? 2.45) - this.recoil * 0.22;
+      }
+    }
+    // Ворота открываются, пока в очереди есть заказ: казармы, завод,
+    // инженерный корпус и центр тыла используют один и тот же узел door.
+    if (parts.door) {
+      const target = this.queue.length ? 1 : 0;
+      this.door = damp(this.door, target, 4, dt);
+      parts.door.position.y = (parts.doorBaseY ?? 1.02) + this.door * 1.5;
     }
 
     // редкие атмосферные частицы

@@ -40,7 +40,7 @@ export class Game {
     this.scene = scene;
     this.camera = camera;
     this.factory = factory;
-    this.modelStyle = factory.style;
+    this.theme = factory.theme;
     this.world = world;
     this.map = world.map;
     this.fx = fx;
@@ -720,12 +720,12 @@ export class Game {
     return true;
   }
 
-  /** Переключает стиль моделей и пересобирает уже существующие объекты. */
-  setModelStyle(style) {
-    const before = this.modelStyle;
-    if (!this.factory.setStyle(style)) return false;
-    this.modelStyle = this.factory.style;
-    if (this.modelStyle === before) return true;
+  /** Переключает тему моделей и пересобирает уже существующие объекты. */
+  setTheme(theme) {
+    const before = this.theme;
+    if (!this.factory.setTheme(theme)) return false;
+    this.theme = this.factory.theme;
+    if (this.theme === before) return true;
     for (const entity of this.entities) {
       if (entity.alive) entity.rebuildModel?.();
     }

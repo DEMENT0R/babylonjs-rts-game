@@ -2024,6 +2024,15 @@ body.using-gamepad .is-gamepad-focus {
   outline-offset: 2px;
 }
 
+.graphics-theme-desc {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(82, 172, 202, 0.1);
+  font-size: 7.5px;
+  line-height: 1.55;
+  color: var(--dim);
+}
+
 .audio-row {
   display: flex;
   align-items: center;

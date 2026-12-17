@@ -1,8 +1,11 @@
-// CC0 GLB-модели для альтернативного стиля графики.
+// GLB-провайдер темы: загружает модели темы, приводит их к игровым размерам,
+// окрашивает под фракцию и связывает анимируемые узлы.
 //
-// Все файлы лежат в assets/models и скачаны с 3D Valley (CC0 1.0).
-// Модели приводятся к игровым размерам, получают фракционную подсветку и
-// недостающие анимируемые части: дула, башни, радары, маяки и двери.
+// Для старой GLB-темы (3D Valley) недостающие детали достраиваются
+// процедурно по флагам спецификации (infantry, turret, radar, ...).
+// Для нативных тем (native: true) все узлы уже есть в GLB: armLeft/armRight,
+// legLeft/legRight, muzzle/muzzle1…, turret, barrelGroup, barrels, head,
+// radar, door, flag, beacon, vortex, orb, pump, crank, flare, wheels и т.п.
 
 import {
   B,
@@ -13,61 +16,44 @@ import {
 } from './babylon.js';
 import { FACTIONS, UNITS } from './config.js';
 
-const MODEL_DIR = 'assets/models/';
-
-// Масштабы подобраны под height/radius из config.js. Источник — метрические
-// GLB с origin у основания, поэтому остаётся только выровнять bbox по земле.
-const SPECS = {
-  engineer: { file: 'astronautB.glb', scale: 3.0, infantry: true, rifle: true, wrench: true },
-  marine: { file: 'astronautA.glb', scale: 3.1, infantry: true, rifle: true },
-  medic: { file: 'astronautB.glb', scale: 3.0, infantry: true, medkit: true },
-  scout: { file: 'speederA.glb', scale: 1.3, needle: true },
-  tank: { file: 'tank.glb', scale: 3.0, turret: true },
-  artillery: { file: 'turretCannon.glb', scale: 3.0, artillery: true },
-
-  hq: { file: 'baseLarge.glb', scale: 1.45, radar: true },
-  power: { file: 'solar.glb', scale: 1.9, vortex: true },
-  barracks: { file: 'houseLong.glb', enemyFile: 'basemodE.glb', scale: 0.9, door: true },
-  factory: { file: 'dome.glb', scale: 1.1 },
-  derrick: { file: 'drill.glb', scale: 3.4, derrick: true },
-  turret: { file: 'turretSingle.glb', scale: 5.0, defense: true },
-  wall: { file: 'wall.glb', scale: 3.0 },
-  depot: { file: 'dome.glb', enemyFile: 'cargodepot.glb', scale: 0.62, beacon: true },
-  lab: { file: 'houseCyl.glb', scale: 1.25, radar: true },
-  engineering: { file: 'houseLong.glb', scale: 1.0, radar: true },
-  rear: { file: 'houseCyl.glb', scale: 1.1, radar: true },
-};
-
-const FACTION_TINT = 0.48;
-
 function finiteBox(box) {
   return Number.isFinite(box.min.x) && Number.isFinite(box.max.y);
 }
 
+function cleanName(node) {
+  return String(node?.name ?? '').replace(/^Clone of /i, '').toLowerCase();
+}
+
 export class GlbModels {
-  constructor(factory) {
+  constructor(factory, theme) {
     this.factory = factory;
+    this.theme = theme;
     this.scene = factory.scene;
     this.containers = new Map();
     this.templates = new Map();
+    this.decorTemplates = new Map();
+    this.decorSeq = 0;
     this.ready = false;
     this.error = null;
   }
 
-  /** Загружает все уникальные GLB. Повторный вызов безопасен. */
+  /** Загружает все уникальные GLB темы. Повторный вызов безопасен. */
   async preload() {
     if (this.ready) return true;
     if (this.loading) return this.loading;
+    const models = Object.values(this.theme.models ?? {});
+    const decor = Object.values(this.theme.decor ?? {});
     const files = [...new Set([
-      ...Object.values(SPECS).flatMap((spec) => [spec.file, spec.enemyFile].filter(Boolean)),
-      'radar.glb',
+      ...models.flatMap((spec) => [spec.file, spec.enemyFile].filter(Boolean)),
+      ...decor.flatMap((spec) => spec.files ?? [spec.file].filter(Boolean)),
+      ...(this.theme.extraFiles ?? []),
     ])];
     this.loading = (async () => {
       const missing = [];
       await Promise.all(files.map(async (file) => {
         try {
           const container = await B.SceneLoader.LoadAssetContainerAsync(
-            MODEL_DIR,
+            this.theme.dir,
             file,
             this.scene,
             undefined,
@@ -78,7 +64,7 @@ export class GlbModels {
           this.containers.set(file, container);
         } catch (err) {
           missing.push(file);
-          console.warn(`[models] GLB ${file} не загрузился:`, err?.message ?? err);
+          console.warn(`[models] GLB ${this.theme.dir}${file} не загрузился:`, err?.message ?? err);
         }
       }));
       this.ready = this.containers.size > 0;
@@ -91,8 +77,8 @@ export class GlbModels {
 
   /** Готовый шаблон модели для типа и фракции или null. */
   template(type, faction) {
-    const spec = SPECS[type];
-    if (!spec) return null;
+    const spec = this.theme.models?.[type];
+    if (!spec?.file) return null;
     const key = `${type}:${faction}`;
     const cached = this.templates.get(key);
     if (cached) return cached;
@@ -114,9 +100,13 @@ export class GlbModels {
       return null;
     }
     body.root.parent = root;
-    const dims = this.ground(body, spec.scale);
-
+    const dims = this.ground(body, spec.scale ?? 1, !spec.native);
     const parts = {};
+
+    if (spec.native) {
+      this.nativeParts(root, body, parts, faction, dims, type);
+      return { root, parts, height: dims.height, skipOptimize: true };
+    }
 
     if (spec.infantry) {
       this.infantryParts(body, parts, faction);
@@ -152,6 +142,124 @@ export class GlbModels {
     return { root, parts, height, skipOptimize: true };
   }
 
+  /**
+   * Связывает узлы нативной GLB-модели с частями, которые анимирует движок.
+   * Имена узлов в Blender и glTF регистронезависимы для поиска.
+   */
+  nativeParts(root, body, parts, faction, dims, type) {
+    const nodes = body.root.getDescendants(false);
+    const byName = new Map();
+    for (const node of nodes) {
+      const name = cleanName(node);
+      if (name && !byName.has(name)) byName.set(name, node);
+    }
+    const node = (name) => byName.get(name.toLowerCase()) ?? null;
+
+    const arms = [node('armLeft'), node('armRight')];
+    if (arms[0] && arms[1]) parts.arms = arms;
+    const legs = [node('legLeft'), node('legRight')];
+    if (legs[0] && legs[1]) parts.hips = legs;
+
+    const muzzle = node('muzzle');
+    if (muzzle) parts.muzzle = muzzle;
+    const numbered = nodes
+      .map((n) => ({ n, m: /^muzzle(\d+)$/i.exec(cleanName(n)) }))
+      .filter((item) => item.m)
+      .sort((a, b) => Number(a.m[1]) - Number(b.m[1]))
+      .map((item) => item.n);
+    if (numbered.length) parts.muzzles = numbered;
+
+    const casingPort = node('casingPort');
+    if (casingPort) parts.casingPort = casingPort;
+
+    const turret = node('turret');
+    if (turret) parts.turret = turret;
+    const head = node('head');
+    if (head && type === 'turret') {
+      parts.head = head;
+      if (!parts.turret) parts.turret = head;
+    }
+    const barrelGroup = node('barrelGroup');
+    if (barrelGroup) {
+      parts.barrelGroup = barrelGroup;
+      parts.barrelBaseZ = barrelGroup.position.z;
+    }
+    const barrels = node('barrels');
+    if (barrels) {
+      parts.barrels = barrels;
+      parts.barrelBaseZ = barrels.position.z;
+      if (parts.muzzle) parts.muzzleBaseZ = parts.muzzle.position.z;
+    }
+
+    const gun = node('gun');
+    if (gun) {
+      parts.gun = gun;
+      parts.gunBaseZ = gun.position.z;
+    }
+    for (const key of ['wrench', 'medkit', 'toolbox']) {
+      const part = node(key);
+      if (part) parts[key] = part;
+    }
+
+    const radar = node('radar');
+    if (radar) parts.radar = radar;
+    const door = node('door');
+    if (door) {
+      parts.door = door;
+      parts.doorBaseY = door.position.y;
+    }
+    const flag = node('flag');
+    if (flag) parts.flag = flag;
+    const beacon = node('beacon');
+    if (beacon) parts.beacon = beacon;
+    const vortex = node('vortex');
+    if (vortex) parts.vortex = vortex;
+    const orb = node('orb');
+    if (orb) parts.orb = orb;
+    const pump = node('pump');
+    if (pump) {
+      parts.pump = pump;
+      parts.pumpBase = pump.rotation.z;
+    }
+    const crank = node('crank');
+    if (crank) parts.crank = crank;
+    const flare = node('flare');
+    if (flare) parts.flare = flare;
+
+    // Колёса нативной модели лежат в локальных осях: ось цилиндра — X,
+    // поэтому крутятся вокруг rotation.x, а не вокруг rotation.y. Втулки и
+    // спицы — дочерние узлы колеса и вращаются вместе с ним.
+    const wheels = nodes.filter((n) => /^wheel\d+$/i.test(cleanName(n)) && n.getTotalVertices?.() > 0);
+    if (wheels.length) {
+      parts.wheels = wheels;
+      parts.wheelAxis = 'x';
+    }
+  }
+
+  /** Клон модели декора из темы (камни, кристаллы, ящики, нефть). */
+  decor(kind, index = 0) {
+    const spec = this.theme.decor?.[kind];
+    if (!spec) return null;
+    const file = spec.files?.length ? spec.files[index % spec.files.length] : spec.file;
+    if (!file) return null;
+    const key = `${kind}:${file}`;
+    let template = this.decorTemplates.get(key);
+    if (!template) {
+      const container = this.containers.get(file);
+      if (!container) return null;
+      const body = this.instantiate(container, null, `decor_${kind}`);
+      if (!body) return null;
+      const dims = this.ground(body, spec.scale ?? 1);
+      body.root.position.y = -500;
+      template = { root: body.root, height: dims.height };
+      this.decorTemplates.set(key, template);
+    }
+    const root = template.root.clone(`decor_${kind}_${this.decorSeq++}`, null);
+    root.position.set(0, 0, 0);
+    root.setEnabled(true);
+    return { root, height: template.height };
+  }
+
   instantiate(container, faction, name) {
     const entries = container.instantiateModelsToScene(undefined, true);
     const root = new TransformNode(name, this.scene);
@@ -161,7 +269,7 @@ export class GlbModels {
       root.dispose();
       return null;
     }
-    this.tint(meshes, faction);
+    if (faction) this.tint(meshes, faction);
     const box = this.bounds(meshes);
     if (!finiteBox(box)) {
       root.dispose();
@@ -170,11 +278,11 @@ export class GlbModels {
     return { root, meshes, box };
   }
 
-  /** Центрирует модель по X/Z и ставит основанием на y=0. */
-  ground(model, scale) {
+  /** Центрирует модель по X/Z (если нужно) и ставит основанием на y=0. */
+  ground(model, scale, center = true) {
     const { root, box } = model;
-    const cx = (box.min.x + box.max.x) / 2;
-    const cz = (box.min.z + box.max.z) / 2;
+    const cx = center ? (box.min.x + box.max.x) / 2 : 0;
+    const cz = center ? (box.min.z + box.max.z) / 2 : 0;
     root.scaling.setAll(scale);
     root.position.set(-cx * scale, -box.min.y * scale, -cz * scale);
     return {
@@ -213,6 +321,7 @@ export class GlbModels {
   /** Подкрашивает материалы под фракцию, не разрушая текстуры. */
   tint(meshes, faction) {
     const color = Color3.FromHexString(FACTIONS[faction]?.primary ?? '#808080');
+    const strength = this.theme.tint ?? 0.48;
     const cache = new Map();
     for (const mesh of meshes) {
       const material = mesh.material;
@@ -222,9 +331,9 @@ export class GlbModels {
         try {
           tinted = material.clone(`${material.name}_${faction}`) ?? material;
           if (tinted.albedoColor) {
-            tinted.albedoColor = Color3.Lerp(tinted.albedoColor, color, FACTION_TINT);
+            tinted.albedoColor = Color3.Lerp(tinted.albedoColor, color, strength);
           } else if (tinted.diffuseColor) {
-            tinted.diffuseColor = Color3.Lerp(tinted.diffuseColor, color, FACTION_TINT);
+            tinted.diffuseColor = Color3.Lerp(tinted.diffuseColor, color, strength);
           }
         } catch {
           tinted = material;

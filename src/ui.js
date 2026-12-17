@@ -1570,7 +1570,8 @@ export class UI {
           <div class="graphics-options">${buttons}</div>
         </div>`;
     }).join('');
-    return `<div class="graphics-grid">${rows}</div>`;
+    const hint = `<p class="graphics-theme-desc" data-theme-desc>${t(`settings.theme.${values.theme ?? ''}.desc`)}</p>`;
+    return `<div class="graphics-grid">${rows}</div>${hint}`;
   }
 
   refreshGraphicsControls() {
@@ -1581,6 +1582,8 @@ export class UI {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+    const desc = this.el.overlay.querySelector('[data-theme-desc]');
+    if (desc) desc.textContent = t(`settings.theme.${values.theme ?? ''}.desc`);
   }
 
   refreshSpeedControls() {

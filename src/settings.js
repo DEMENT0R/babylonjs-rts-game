@@ -1,6 +1,7 @@
 // Настройки графики и звука: значения по умолчанию, хранение и применение.
 
 import { DIFFICULTY_ORDER } from './config.js';
+import { THEMES, DEFAULT_THEME } from './themes.js';
 
 const STORAGE_KEY = 'gelios.graphics.v1';
 const AUDIO_KEY = 'gelios.audio.v1';
@@ -8,7 +9,7 @@ const DIFFICULTY_KEY = 'gelios.difficulty.v1';
 const FOG_KEY = 'gelios.fog.v1';
 
 export const GRAPHICS_DEFAULTS = Object.freeze({
-  models: 'primitives',
+  theme: DEFAULT_THEME,
   shadows: 'medium',
   glow: 'on',
   renderScale: '1',
@@ -20,10 +21,7 @@ export const GRAPHICS_DEFAULTS = Object.freeze({
 
 
 export const GRAPHICS_OPTIONS = {
-  models: [
-    { value: 'primitives' },
-    { value: 'glb' },
-  ],
+  theme: THEMES.map((theme) => ({ value: theme.id })),
   shadows: [
     { value: 'high' },
     { value: 'medium' },
@@ -61,6 +59,10 @@ export class GraphicsSettings {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return this.values;
       const saved = JSON.parse(raw);
+      // Старые версии хранили выбор в поле models — переносим его в theme.
+      if (saved && saved.theme === undefined && saved.models !== undefined) {
+        saved.theme = saved.models;
+      }
       for (const key of Object.keys(GRAPHICS_DEFAULTS)) {
         if (this.isValid(key, saved?.[key])) this.values[key] = String(saved[key]);
       }
@@ -104,12 +106,15 @@ export class GraphicsSettings {
   }
 
   apply() {
-    if (this.factory && this.factory.style !== this.values.models) {
-      if (this.factory.setStyle(this.values.models) === false) {
-        // GLB-стиль ещё не загрузился: оставляем рабочий стиль и не врём UI.
-        this.values.models = this.factory.style;
-        this.save();
+    if (this.factory) {
+      if (this.factory.theme !== this.values.theme) {
+        if (this.factory.setTheme(this.values.theme) === false) {
+          // GLB-тема ещё не загрузилась: оставляем рабочую и не врём UI.
+          this.values.theme = this.factory.theme;
+          this.save();
+        }
       }
+      this.world?.setTheme?.(this.factory.theme);
     }
     const scale = 1 / Number(this.values.renderScale);
     if (Math.abs(this.engine.getHardwareScalingLevel() - scale) > 1e-6) {
@@ -117,7 +122,7 @@ export class GraphicsSettings {
       this.engine.resize();
     }
     if (this.glow) this.glow.isEnabled = this.values.glow === 'on';
-    this.world.setShadowMode(this.values.shadows);
+    this.world?.setShadowMode(this.values.shadows);
   }
 }
 
